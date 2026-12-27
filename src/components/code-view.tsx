@@ -5,13 +5,29 @@ import { useSelector } from "@tanstack/react-store"
 import { currentWorkflowStore } from "@/lib/store"
 import { Button } from "./ui/button"
 import { CopyIcon } from "lucide-react"
-import { codeToHtml } from "shiki"
+import { createHighlighter, type Highlighter } from "shiki"
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 import { toast } from "sonner"
 
 
 const languages: SupportedLanguages[] = ['javascript', 'python']
 
 const codeGenerator = new CodeGenerator()
+
+let highlighterPromise: Promise<Highlighter> | null = null
+
+const getHighlighter = () => {
+    if (!highlighterPromise) {
+        // Use the pure JS regex engine so Shiki doesn't load Oniguruma WASM (which calls
+        // Response.prototype.bytes(), unsupported in Electron 30 / Chromium 124).
+        highlighterPromise = createHighlighter({
+            themes: ['vitesse-dark'],
+            langs: languages,
+            engine: createJavaScriptRegexEngine(),
+        })
+    }
+    return highlighterPromise
+}
 
 const CodeView = () => {
 
@@ -36,10 +52,20 @@ const CodeView = () => {
 
         setCode(generated)
 
-        codeToHtml(generated, {
-            lang: selectedLanguage,
-            theme: 'vitesse-dark'
-        }).then(setCodeWithHighlighting)
+        let cancelled = false
+        getHighlighter().then((highlighter) => {
+            if (cancelled) return
+            setCodeWithHighlighting(
+                highlighter.codeToHtml(generated, {
+                    lang: selectedLanguage,
+                    theme: 'vitesse-dark',
+                })
+            )
+        })
+
+        return () => {
+            cancelled = true
+        }
     }, [selectedLanguage])
 
     return (

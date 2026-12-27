@@ -36,7 +36,7 @@ export default function CustomNode(
       <div className="bg-primary px-2 w-full h-5 overflow-visible! flex items-center">
         <b className="text-[8px] text-primary-foreground">{name.toUpperCase() || 'NODE'}</b>
       </div>
-      {type != 'start-node' && type != 'end-node' && (
+      {type != 'start-node' && type != 'end-node' && type != 'break-node' && type != 'continue-node' && (
         <div className="h-15 w-full overflow-visible! relative">
           <InputAndOutputHandleRenderer nodeId={id} inputs={inputs} output={output}/>
           

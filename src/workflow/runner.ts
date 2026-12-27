@@ -1,5 +1,5 @@
 import { Edge } from "@xyflow/react";
-import { WorkflowRunnerProps, WorkflowVNode, WorkflowRunnerEventsAndDataMap, WorkflowLog } from "./types";
+import { WorkflowRunnerProps, WorkflowVNode, WorkflowRunnerEventsAndDataMap, WorkflowLog, WorkflowLogTags } from "./types";
 import { dereference, stringToHex } from "@/lib/utils";
 
 
@@ -73,7 +73,7 @@ export default class WorkflowRunner {
     this.#emit("build-end", { nodes: buildNodes, dependencyMap })
 
     this.#emit("start")
-    await this.#executeNode(
+    const signal = await this.#executeNode(
       startNode.id,
       buildNodes,
       this.#runtimeOutputs,
@@ -81,6 +81,13 @@ export default class WorkflowRunner {
       dependencyMap,
       'executionflow',
     )
+
+    if (signal === 'break' || signal === 'continue') {
+      this.#emit(
+        'error',
+        new Error(`A "${signal}" node can only be used inside a loop node.`)
+      )
+    }
 
     this.#emit('end')
   }
@@ -106,6 +113,11 @@ export default class WorkflowRunner {
       let found = edges.find(e => e.sourceHandle == `${node.id}:flow:out`)
 
       if (found) node.data.nextNode = found.target
+
+      if (node.data.type == 'loop-node') {
+        const bodyEdge = edges.find(e => e.sourceHandle == `${node.id}:body:flow:out`)
+        node.data.bodyNode = bodyEdge?.target
+      }
     }
 
     //Sort out data flow
@@ -139,7 +151,7 @@ export default class WorkflowRunner {
     dataDependencyMap: Map<string, string>,
     executionType: 'dataflow' | 'executionflow',
     onNodeEnter?: (node: WorkflowVNode, mode: string) => void
-  ) {
+  ): Promise<'break' | 'continue' | void> {
 
     await new Promise(res => setTimeout(res, 1000))
 
@@ -152,6 +164,31 @@ export default class WorkflowRunner {
     const node = nodes.find(n => n.id == nodeId)
 
     if (!node) return
+
+    if (
+      (node.data.type === 'create-variable-node' ||
+        node.data.type === 'set-variable-node' ||
+        node.data.type === 'get-variable-node') &&
+      !node.data.variableType
+    ) {
+      this.#emit(
+        'error',
+        new Error(
+          node.data.type === 'create-variable-node'
+            ? `Variable "${node.data.inputs.a.value || 'unnamed'}" has no type. Pick number, string, or boolean in the Inspector before running.`
+            : `"${node.data.name}" node needs a typed variable selected in the Inspector before running.`
+        )
+      )
+      return
+    }
+
+    if (node.data.type === 'strict-eq-node' && !node.data.valueType) {
+      this.#emit(
+        'error',
+        new Error(`"${node.data.name}" node has no compare type. Pick number, string, or boolean in the Inspector before running.`)
+      )
+      return
+    }
 
     this.#emit("node-execution-start", { node, flow: executionType })
 
@@ -174,9 +211,12 @@ export default class WorkflowRunner {
 
       this.#emit("node-execution-end", { node, flow: executionType })
 
+      if (node.data.type === 'break-node') return 'break'
+      if (node.data.type === 'continue-node') return 'continue'
+
       //Move to the next node if it exists and the flow is in execution mode
       if (executionType == 'executionflow' && node.data.nextNode) {
-        await this.#executeNode(
+        return await this.#executeNode(
           node.data.nextNode,
           nodes,
           runtimeOutputs,
@@ -227,8 +267,6 @@ export default class WorkflowRunner {
         }
       }
 
-      if (node.data.type == 'if-node') console.log(inputs)
-
       //After dependency graph has been resolved get inputs and executed node
       inputs = Object.entries(inputs).reduce((prev, [key, payload]) => {
         prev[key] = {
@@ -256,7 +294,7 @@ export default class WorkflowRunner {
 
         //Move to the next node if it exists and the flow is in execution mode
         if (executionType == 'executionflow' && data) {
-          await this.#executeNode(
+          return await this.#executeNode(
             data,
             nodes,
             runtimeOutputs,
@@ -268,6 +306,49 @@ export default class WorkflowRunner {
         }
 
         return
+
+      } else if (node.data.type == 'loop-node') {
+        const iterations = Math.max(0, Math.floor(Number(data) || 0))
+        const runtimeKeysBeforeLoop = new Set(runtimeOutputs.keys())
+
+        if (executionType == 'executionflow') {
+          for (let i = 0; i < iterations; i++) {
+            // Clear runtime outputs produced inside the previous iteration so body nodes re-evaluate
+            for (const key of [...runtimeOutputs.keys()]) {
+              if (!runtimeKeysBeforeLoop.has(key)) {
+                runtimeOutputs.delete(key)
+              }
+            }
+
+            // Expose current 0-indexed iteration to child nodes via the loop node's runtime output
+            runtimeOutputs.set(stringToHex(node.id), i)
+            this.#emit("memory-update", {
+              type: 'runtime',
+              data: runtimeOutputs
+            })
+
+            this.#log({
+              tag: WorkflowLogTags.INFO,
+              text: `${node.data.name.toUpperCase()} - iteration ${i + 1}/${iterations} (index: ${i})`,
+              timestamp: Date.now(),
+              extras: { nodeId: node.id, index: i, iterations }
+            })
+
+            if (node.data.bodyNode) {
+              const signal = await this.#executeNode(
+                node.data.bodyNode,
+                nodes,
+                runtimeOutputs,
+                variables,
+                dataDependencyMap,
+                'executionflow',
+                onNodeEnter
+              )
+              if (signal === 'break') break
+              if (signal === 'continue') continue
+            }
+          }
+        }
 
       } else {
         //Store output data
@@ -292,7 +373,7 @@ export default class WorkflowRunner {
 
       //Move to the next node if it exists and the flow is in execution mode
       if (executionType == 'executionflow' && node.data.nextNode) {
-        await this.#executeNode(
+        return await this.#executeNode(
           node.data.nextNode,
           nodes,
           runtimeOutputs,

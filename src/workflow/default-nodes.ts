@@ -120,6 +120,39 @@ export const defaultNodes: Omit<WorkflowVNode , 'id' | 'position'>[] = [
   {
     type: 'custom-node',
     data: {
+      type: 'number-node',
+      name: 'number',
+      inputs: {
+        a: { type: 'number', name: 'value', value: 0, defaultValue: 0, showAt: 'inspector' }
+      },
+      output: { type: 'number', storage: 'runtime', showAt: 'graph' },
+    },
+  },
+  {
+    type: 'custom-node',
+    data: {
+      type: 'string-node',
+      name: 'string',
+      inputs: {
+        a: { type: 'string', name: 'value', value: '', defaultValue: '', showAt: 'inspector' }
+      },
+      output: { type: 'string', storage: 'runtime', showAt: 'graph' },
+    },
+  },
+  {
+    type: 'custom-node',
+    data: {
+      type: 'boolean-node',
+      name: 'boolean',
+      inputs: {
+        a: { type: 'boolean', name: 'value', value: false, defaultValue: false, showAt: 'inspector' }
+      },
+      output: { type: 'boolean', storage: 'runtime', showAt: 'graph' },
+    },
+  },
+  {
+    type: 'custom-node',
+    data: {
       type: 'if-node',
       name: 'if',
       inputs: {
@@ -128,15 +161,42 @@ export const defaultNodes: Omit<WorkflowVNode , 'id' | 'position'>[] = [
     },
   },
   {
+    type: 'loop-node',
+    style: { width: 420, height: 260 },
+    data: {
+      type: 'loop-node',
+      name: 'loop',
+      inputs: {
+        count: { type: 'number', name: 'count', value: 3, defaultValue: 3, showAt: 'both' },
+      },
+      output: { type: 'number', storage: 'runtime', showAt: 'graph' },
+    },
+  },
+  {
+    type: 'custom-node',
+    data: {
+      type: 'break-node',
+      name: 'break',
+    },
+  },
+  {
+    type: 'custom-node',
+    data: {
+      type: 'continue-node',
+      name: 'continue',
+    },
+  },
+  {
     type: 'custom-node',
     data: {
       type: 'create-variable-node',
       name: 'create var',
+      variableType: undefined,
       inputs: {
-        a: { type: 'any', name: 'variable name', showAt: 'inspector' },
-        b: { type: 'any' , name: 'value' , showAt: 'both' }
+        a: { type: 'string', name: 'variable name', showAt: 'inspector' },
+        b: { type: 'untyped', name: 'value', showAt: 'both' }
       },
-      output: { type: 'any' , storage: 'variable', showAt: 'none' }
+      output: { type: 'untyped', storage: 'variable', showAt: 'none' }
     },
   },
   {
@@ -144,11 +204,12 @@ export const defaultNodes: Omit<WorkflowVNode , 'id' | 'position'>[] = [
     data: {
       type: 'set-variable-node',
       name: 'set var',
+      variableType: undefined,
       inputs: {
-        a: { type: 'any' , name: 'variable name' , showAt: 'inspector' },
-        b: { type: 'any' , name: 'value', showAt: 'graph' },
+        a: { type: 'string', name: 'variable name', showAt: 'inspector' },
+        b: { type: 'untyped', name: 'value', showAt: 'graph' },
       },
-      output: { type: 'any' , storage: 'variable', showAt: 'none' }
+      output: { type: 'untyped', storage: 'variable', showAt: 'none' }
     },
   },
   {
@@ -156,10 +217,11 @@ export const defaultNodes: Omit<WorkflowVNode , 'id' | 'position'>[] = [
     data: {
       type: 'get-variable-node',
       name: 'get var',
+      variableType: undefined,
       inputs: {
-        a: { type: 'any' , name: 'variable name' , showAt: 'inspector' }
+        a: { type: 'string', name: 'variable name', showAt: 'inspector' }
       },
-      output: { type: 'any' , storage: 'runtime' , showAt: 'graph' }
+      output: { type: 'untyped', storage: 'runtime', showAt: 'graph' }
     },
   },
   {
@@ -167,9 +229,10 @@ export const defaultNodes: Omit<WorkflowVNode , 'id' | 'position'>[] = [
     data: {
       type: 'strict-eq-node',
       name: 'eq',
+      valueType: undefined,
       inputs: {
-        a: { type: 'any' , name: 'first' , showAt: 'both' },
-        b: { type: 'any' , name: 'second' , showAt: 'both' },
+        a: { type: 'untyped' , name: 'first' , showAt: 'graph' },
+        b: { type: 'untyped' , name: 'second' , showAt: 'graph' },
       },
       output: { type: 'boolean' , storage: 'runtime' , showAt: 'graph' }
     },

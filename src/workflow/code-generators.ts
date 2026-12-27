@@ -112,6 +112,18 @@ export const CODE_GENERATOR: {
         python: (data) => `input("${data.inputs.a.value}")`,
         javascript: (data) => `await input("${data.inputs.a.value}")`,
     },
+    "number-node": {
+        python: (data) => `${Number(data.inputs.a.value ?? 0)}`,
+        javascript: (data) => `${Number(data.inputs.a.value ?? 0)}`,
+    },
+    "string-node": {
+        python: (data) => JSON.stringify(String(data.inputs.a.value ?? '')),
+        javascript: (data) => JSON.stringify(String(data.inputs.a.value ?? '')),
+    },
+    "boolean-node": {
+        python: (data) => (data.inputs.a.value ? 'True' : 'False'),
+        javascript: (data) => (data.inputs.a.value ? 'true' : 'false'),
+    },
     "if-node": {        
         python: (data) => {
 
@@ -132,6 +144,18 @@ if (${data.inputs.a.value}){
 }
             `
         },
+    },
+    "loop-node": {
+        python: (data) => `for _i in range(int(${data.inputs.count.value})):`,
+        javascript: (data) => `for (let _i = 0; _i < ${data.inputs.count.value}; _i++) {}`,
+    },
+    "break-node": {
+        python: () => `break`,
+        javascript: () => `break;`,
+    },
+    "continue-node": {
+        python: () => `continue`,
+        javascript: () => `continue;`,
     },
     "end-node": {
         python: () => ``,
@@ -169,6 +193,7 @@ export class CodeGenerator {
 
         //Create a unique hex identifier for each block and also replace referenced values with their hex equivalent
         const blocks = {} as {[x: string] : { node: WorkflowVNode , code: string, address: string }}
+        const loopVars = {} as Record<string, string>
 
         mappedNodes.forEach(n => {
 
@@ -203,23 +228,19 @@ export class CodeGenerator {
                 }
             }
 
-            blocks[n.id] = { node: n , address: stringToHex(`addr:${n.id}`) , code: CODE_GENERATOR[n.data.type]?.[lang](parsedData as any) }
+            if (n.data.type === 'loop-node') {
+                const safeId = n.id.replace(/[^a-zA-Z0-9_]/g, '')
+                const loopVar = `i_${safeId}`
+                loopVars[n.id] = loopVar
+                // When child nodes reference this loop node's index output handle, substitute the loop variable name
+                blocks[n.id] = { node: n, address: stringToHex(`addr:${n.id}`), code: loopVar }
+            } else {
+                blocks[n.id] = { node: n , address: stringToHex(`addr:${n.id}`) , code: CODE_GENERATOR[n.data.type]?.[lang](parsedData as any) }
+            }
         })
 
-        //Populate an execution flow list which will be used to get the order of execution for the program
-        const executionFlowList: { 
-            id: string,
-            type: VNodeType , 
-            data: { nextNode?: string , trueNode?: string , falseNode?: string }
-        }[]  = []
-
-        this.#populateExecutionFlowList(startNode.id , mappedNodes , executionFlowList)
-
-        for(const node of executionFlowList){
-            const foundCodeSegment = blocks[node.id]?.code
-
-            if(foundCodeSegment) generated.code += foundCodeSegment + '\n'
-        }
+        //Generate code following execution flow (handles nested loop bodies)
+        generated.code = this.#generateExecutionSequence(startNode.id, mappedNodes, blocks, loopVars, lang, 0)
 
         const blockData = Object.values(blocks).map(b => b)
 
@@ -233,6 +254,67 @@ export class CodeGenerator {
         const code = CODE_WRAPPER[lang]({ ...generated , preloads: generated.functions })
 
         return code.trim()
+    }
+
+    #generateExecutionSequence(
+        nodeId: string,
+        nodes: WorkflowVNode[],
+        blocks: { [x: string]: { node: WorkflowVNode; code: string; address: string } },
+        loopVars: Record<string, string>,
+        lang: SupportedLanguages,
+        indentLevel: number
+    ): string {
+        const lines: string[] = []
+        const indent = '    '.repeat(indentLevel)
+        let currentId: string | undefined = nodeId
+        const visited = new Set<string>()
+
+        while (currentId && !visited.has(currentId)) {
+            visited.add(currentId)
+            const node = nodes.find(n => n.id == currentId)
+            if (!node) break
+
+            if (node.data.type == 'loop-node') {
+                const loopVar = loopVars[node.id] || 'i'
+                const countInput = node.data.inputs.count
+                const countExpr = countInput.isReference
+                    ? stringToHex(`addr:${countInput.value}`)
+                    : String(countInput.value ?? countInput.defaultValue ?? 0)
+
+                const bodyCode = node.data.bodyNode
+                    ? this.#generateExecutionSequence(node.data.bodyNode, nodes, blocks, loopVars, lang, indentLevel + 1)
+                    : ''
+
+                if (lang === 'python') {
+                    lines.push(`${indent}for ${loopVar} in range(int(${countExpr})):`)
+                    lines.push(bodyCode || `${indent}    pass`)
+                } else {
+                    lines.push(`${indent}for (let ${loopVar} = 0; ${loopVar} < ${countExpr}; ${loopVar}++) {`)
+                    if (bodyCode) lines.push(bodyCode)
+                    lines.push(`${indent}}`)
+                }
+
+                currentId = node.data.nextNode
+            } else if (node.data.type == 'if-node') {
+                const foundCodeSegment = blocks[node.id]?.code
+                if (foundCodeSegment) {
+                    const indentedSegment = foundCodeSegment
+                        .split('\n')
+                        .map(line => (line ? `${indent}${line}` : line))
+                        .join('\n')
+                    lines.push(indentedSegment)
+                }
+                break
+            } else {
+                const foundCodeSegment = blocks[node.id]?.code
+                if (foundCodeSegment) {
+                    lines.push(`${indent}${foundCodeSegment}`)
+                }
+                currentId = node.data.nextNode
+            }
+        }
+
+        return lines.join('\n')
     }
 
     #populateExecutionFlowList(
@@ -275,6 +357,11 @@ export class CodeGenerator {
             let found = edges.find(e => e.sourceHandle == `${node.id}:flow:out`)
 
             if (found) node.data.nextNode = found.target
+
+            if (node.data.type == 'loop-node') {
+                const bodyEdge = edges.find(e => e.sourceHandle == `${node.id}:body:flow:out`)
+                node.data.bodyNode = bodyEdge?.target
+            }
         }
 
         //Sort out data flow

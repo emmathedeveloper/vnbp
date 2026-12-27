@@ -25,7 +25,7 @@ export default function ExecutionFlowHandleRenederer(
         />
       )}
 
-      {type != 'end-node' && (
+      {type != 'end-node' && type != 'break-node' && type != 'continue-node' && (
         <>
           {type != 'if-node' && (
             <Handle

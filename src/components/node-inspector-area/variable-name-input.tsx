@@ -8,8 +8,8 @@ import { Input } from "../ui/input"
 export default function VariableNameInput({ input, inputKey, onChange , unique = false }: { input: VInput<any>, inputKey: string, onChange: (inputKey: string, newValue: any) => void, unique?: boolean }) {
 
     const variableNames = useSelector(currentWorkflowStore, (s) => (s?.data?.nodes || []).filter(n => n.data.type === 'create-variable-node').map((n) => {
-        if ('inputs' in n.data && n.data.inputs && 'b' in n.data.inputs) {
-            return n.data.inputs.b.value
+        if ('inputs' in n.data && n.data.inputs && 'a' in n.data.inputs) {
+            return n.data.inputs.a.value
         }
         return null
     })).filter((v): v is string => !!v)

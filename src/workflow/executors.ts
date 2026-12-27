@@ -155,6 +155,40 @@ export const workflowNodeExecutors: WorkflowRunnerProps['executors'] = {
     // seeds initial values into the graph; no-op for now
     return Math.floor(Math.random() * 10).toString()
   },
+  'number-node': ({ node, data, log }) => {
+    if (!data) return
+    const result = Number(data.inputs.a.value ?? 0)
+    if (isNaN(result)) return
+    log({
+      tag: WorkflowLogTags.INFO,
+      text: `${node.data.name.toUpperCase()} - ${result}`,
+      timestamp: new Date().getTime(),
+      extras: data
+    })
+    return result
+  },
+  'string-node': ({ node, data, log }) => {
+    if (!data) return
+    const result = String(data.inputs.a.value ?? '')
+    log({
+      tag: WorkflowLogTags.INFO,
+      text: `${node.data.name.toUpperCase()} - "${result}"`,
+      timestamp: new Date().getTime(),
+      extras: data
+    })
+    return result
+  },
+  'boolean-node': ({ node, data, log }) => {
+    if (!data) return
+    const result = Boolean(data.inputs.a.value)
+    log({
+      tag: WorkflowLogTags.INFO,
+      text: `${node.data.name.toUpperCase()} - ${result}`,
+      timestamp: new Date().getTime(),
+      extras: data
+    })
+    return result
+  },
   'start-node': () => {
     console.log(`[start]`)
     return
@@ -179,6 +213,31 @@ export const workflowNodeExecutors: WorkflowRunnerProps['executors'] = {
     })
 
     return result
+  },
+  'loop-node': ({ data, log }) => {
+    if (!data) return 0
+    const count = Math.max(0, Math.floor(Number(data.inputs.count.value) || 0))
+    log?.({
+      tag: WorkflowLogTags.INFO,
+      text: `${data.name.toUpperCase()} - repeating ${count} time${count === 1 ? '' : 's'}`,
+      timestamp: new Date().getTime(),
+      extras: { data, count }
+    })
+    return count
+  },
+  'break-node': ({ node, log }) => {
+    log?.({
+      tag: WorkflowLogTags.INFO,
+      text: `${node.data.name.toUpperCase()} - exiting loop`,
+      timestamp: new Date().getTime(),
+    })
+  },
+  'continue-node': ({ node, log }) => {
+    log?.({
+      tag: WorkflowLogTags.INFO,
+      text: `${node.data.name.toUpperCase()} - skipping to next iteration`,
+      timestamp: new Date().getTime(),
+    })
   },
   "create-variable-node": ({ node, data, variables }) => {
     if (!data || !node) return
